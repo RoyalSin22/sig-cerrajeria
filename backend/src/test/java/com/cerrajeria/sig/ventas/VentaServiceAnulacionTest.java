@@ -86,7 +86,7 @@ class VentaServiceAnulacionTest {
         venta.getDetalles().add(detalle);
         detalle.setVenta(venta);
 
-        when(ventaRepository.findById(10L)).thenReturn(Optional.of(venta));
+        when(ventaRepository.findByIdParaActualizar(10L)).thenReturn(Optional.of(venta));
         lenient().when(ventaRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 

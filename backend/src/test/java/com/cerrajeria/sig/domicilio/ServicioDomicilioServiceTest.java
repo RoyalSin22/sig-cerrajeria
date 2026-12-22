@@ -60,7 +60,7 @@ class ServicioDomicilioServiceTest {
         servicio = new ServicioDomicilio();
         servicio.setId(7L);
         servicio.setEstado(EstadoServicio.EN_CAMINO);
-        when(repository.findById(7L)).thenReturn(Optional.of(servicio));
+        when(repository.findByIdParaActualizar(7L)).thenReturn(Optional.of(servicio));
         lenient().when(repository.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
