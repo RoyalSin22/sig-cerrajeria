@@ -168,7 +168,7 @@ public class VentaService {
      */
     @Transactional
     public VentaResponse anular(Long id) {
-        Venta venta = buscarPorId(id);
+        Venta venta = buscarParaActualizar(id);
 
         if (Boolean.TRUE.equals(venta.getAnulada())) {
             throw new IllegalArgumentException("La venta ya se encuentra anulada");
@@ -246,6 +246,12 @@ public class VentaService {
             venta.getAnulada(),
             desglose
         );
+    }
+
+    /** Para operaciones que cambian el registro: lo bloquea hasta el fin de la transaccion. */
+    private Venta buscarParaActualizar(Long id) {
+        return ventaRepository.findByIdParaActualizar(id)
+            .orElseThrow(() -> new RecursoNoEncontradoException("Venta no encontrada: " + id));
     }
 
     private Venta buscarPorId(Long id) {

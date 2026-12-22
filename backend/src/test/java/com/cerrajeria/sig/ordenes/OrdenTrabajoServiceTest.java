@@ -84,7 +84,7 @@ class OrdenTrabajoServiceTest {
     @DisplayName("Rechaza la entrega si hay saldo pendiente y no se envía ningún pago")
     void entregar_rechaza_sinPagoYConSaldo() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), BigDecimal.ZERO);
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
 
         assertThatThrownBy(() -> ordenTrabajoService.entregarConLiquidacion(1L, null))
             .isInstanceOf(SaldoPendienteException.class)
@@ -97,7 +97,7 @@ class OrdenTrabajoServiceTest {
     @DisplayName("Rechaza la entrega si el pago enviado es menor al saldo pendiente")
     void entregar_rechaza_pagoParcialMenorAlSaldo() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), new BigDecimal("50.00")); // saldo = 100
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
 
         var pagoInsuficiente = new RegistrarPagoOrdenRequest(new BigDecimal("99.99"), "EFECTIVO");
 
@@ -108,10 +108,26 @@ class OrdenTrabajoServiceTest {
     }
 
     @Test
+    @DisplayName("Rechaza la entrega si el pago enviado es mayor al saldo (un cero de más)")
+    void entregar_rechaza_pagoMayorAlSaldo() {
+        OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), new BigDecimal("50.00")); // saldo = 100
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
+
+        var pagoDeMas = new RegistrarPagoOrdenRequest(new BigDecimal("1000"), "EFECTIVO");
+
+        assertThatThrownBy(() -> ordenTrabajoService.entregarConLiquidacion(1L, pagoDeMas))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("100.00");
+
+        assertThat(orden.getEstado()).isEqualTo(EstadoOrden.LISTO);
+        verify(pagoOrdenRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("Permite la entrega directa cuando no hay saldo pendiente (sin exigir pago)")
     void entregar_permite_sinSaldoPendiente() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), new BigDecimal("150.00")); // saldo = 0
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
         when(ordenTrabajoRepository.save(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
         when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(usuarioDePrueba()));
 
@@ -125,7 +141,7 @@ class OrdenTrabajoServiceTest {
     @DisplayName("Permite la entrega cuando el pago enviado liquida exactamente el saldo pendiente")
     void entregar_permite_pagoExactoQueLiquidaElSaldo() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), new BigDecimal("50.00")); // saldo = 100
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
         when(ordenTrabajoRepository.save(any(OrdenTrabajo.class))).thenAnswer(inv -> inv.getArgument(0));
         when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(usuarioDePrueba()));
         when(cajaService.obtenerCajaAbiertaEntidad()).thenReturn(cajaDePrueba());
@@ -159,7 +175,7 @@ class OrdenTrabajoServiceTest {
     @DisplayName("Cancelar devolviendo el adelanto: egreso en la caja de quien devuelve y pago DEVOLUCION")
     void cancelar_devolviendoAdelanto() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), new BigDecimal("50.00"));
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
         when(ordenTrabajoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(new Usuario()));
         CajaDiaria caja = new CajaDiaria();
@@ -181,7 +197,7 @@ class OrdenTrabajoServiceTest {
     @DisplayName("Cancelar sin devolver (el cliente nunca la recogió): no toca la caja")
     void cancelar_sinDevolver_noTocaCaja() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("150.00"), new BigDecimal("50.00"));
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
         when(ordenTrabajoRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         when(usuarioRepository.findByUsername("admin")).thenReturn(Optional.of(new Usuario()));
@@ -199,7 +215,7 @@ class OrdenTrabajoServiceTest {
     void estadosFinales_bloqueados() {
         OrdenTrabajo entregada = ordenConSaldo(new BigDecimal("100"), new BigDecimal("100"));
         entregada.setEstado(EstadoOrden.ENTREGADO);
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(entregada));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(entregada));
         assertThatThrownBy(() -> ordenTrabajoService.cancelar(1L, new CancelarOrdenRequest("x", true, "EFECTIVO")))
             .hasMessageContaining("ya fue entregada");
 
@@ -216,7 +232,7 @@ class OrdenTrabajoServiceTest {
     @DisplayName("El cambio de estado simple no permite cancelar sin motivo")
     void cambiarEstado_noCancela() {
         OrdenTrabajo orden = ordenConSaldo(new BigDecimal("100"), BigDecimal.ZERO);
-        when(ordenTrabajoRepository.findById(1L)).thenReturn(Optional.of(orden));
+        when(ordenTrabajoRepository.findByIdParaActualizar(1L)).thenReturn(Optional.of(orden));
         assertThatThrownBy(() -> ordenTrabajoService.cambiarEstado(1L, new CambiarEstadoOrdenRequest("CANCELADO")))
             .hasMessageContaining("motivo");
         assertThat(orden.getEstado()).isEqualTo(EstadoOrden.LISTO);

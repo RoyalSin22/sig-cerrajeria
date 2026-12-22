@@ -408,7 +408,7 @@ function FichaOrden({
                 <span className="font-medium">Entregar con liquidación del saldo</span>
                 <input
                   type="number" inputMode="decimal" step="0.01" value={montoLiquidacion} onChange={(e) => setMontoLiquidacion(e.target.value)}
-                  placeholder={`Monto (mínimo ${orden.saldoPendiente})`}
+                  placeholder={`Monto exacto: ${formatearSoles(orden.saldoPendiente)}`}
                   className="rounded-md border border-line bg-paper px-3 py-2 text-sm outline-none focus:border-steel"
                 />
                 <select value={metodoPago} onChange={(e) => setMetodoPago(e.target.value as MetodoPago)}

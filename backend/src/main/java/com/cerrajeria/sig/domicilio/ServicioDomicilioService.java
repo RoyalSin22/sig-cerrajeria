@@ -77,7 +77,7 @@ public class ServicioDomicilioService {
      */
     @Transactional
     public ServicioDomicilioResponse cambiarEstado(Long id, CambiarEstadoServicioRequest request) {
-        ServicioDomicilio servicio = buscarPorId(id);
+        ServicioDomicilio servicio = buscarParaActualizar(id);
         EstadoServicio nuevo;
         try {
             nuevo = EstadoServicio.valueOf(request.nuevoEstado().toUpperCase());
@@ -100,7 +100,7 @@ public class ServicioDomicilioService {
      */
     @Transactional
     public ServicioDomicilioResponse realizar(Long id, RealizarServicioRequest request) {
-        ServicioDomicilio servicio = buscarPorId(id);
+        ServicioDomicilio servicio = buscarParaActualizar(id);
         exigirNoRealizado(servicio);
         if (servicio.getEstado() == EstadoServicio.CANCELADO) {
             throw new IllegalArgumentException("El servicio está cancelado: vuelve a programarlo antes de marcarlo como realizado");
@@ -147,6 +147,12 @@ public class ServicioDomicilioService {
             throw new IllegalArgumentException("El cobro de un servicio no admite pago mixto: usa un solo método");
         }
         return metodo;
+    }
+
+    /** Para operaciones que cambian el registro: lo bloquea hasta el fin de la transaccion. */
+    private ServicioDomicilio buscarParaActualizar(Long id) {
+        return servicioDomicilioRepository.findByIdParaActualizar(id)
+            .orElseThrow(() -> new RecursoNoEncontradoException("Servicio a domicilio no encontrado: " + id));
     }
 
     private ServicioDomicilio buscarPorId(Long id) {
