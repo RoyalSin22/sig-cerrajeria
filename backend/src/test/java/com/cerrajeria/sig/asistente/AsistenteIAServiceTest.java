@@ -37,6 +37,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -144,6 +145,36 @@ class AsistenteIAServiceTest {
             .contains("Llave KW1").contains("3 unidades").contains("stock bajo");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"KW1", "kw1", " KW1 ", "Llave KW1", "COD-1"})
+    @DisplayName("KW1 no se confunde con KW10: gana el código, el nombre o la palabra exacta")
+    void coincidenciaExacta(String pedido) {
+        when(productoRepository.buscar(pedido.trim())).thenReturn(
+            List.of(producto(1, "Llave KW1", 30, null), producto(10, "Llave KW10", 40, null)));
+
+        assertThat(ejecutar("consultar_stock", "{\"producto\":\"" + pedido + "\"}"))
+            .contains("Llave KW1 (COD-1)").contains("30 unidades");
+    }
+
+    @Test
+    @DisplayName("KW1 con varias llaves KW1 (roja, KW1-A): sigue preguntando cuál")
+    void variasConLaMismaPalabra() {
+        when(productoRepository.buscar("KW1")).thenReturn(List.of(producto(1, "Llave KW1 roja", 30, null),
+            producto(2, "Llave KW1-A", 40, null), producto(10, "Llave KW10", 40, null)));
+
+        assertThat(ejecutar("consultar_stock", "{\"producto\":\"KW1\"}")).contains("varios productos");
+    }
+
+    @Test
+    @DisplayName("Si la búsqueda llegó a su tope de 20, no elige por palabra: podría haber otra que no se ve")
+    void busquedaCortada() {
+        var encontrados = new ArrayList<>(List.of(producto(1, "Llave KW1 azul", 30, null)));
+        for (int i = 10; i < 29; i++) encontrados.add(producto(i, "Llave KW" + (100 + i), 5, null));
+        when(productoRepository.buscar("KW1")).thenReturn(encontrados);
+
+        assertThat(ejecutar("consultar_stock", "{\"producto\":\"KW1\"}")).contains("varios productos");
+    }
+
     @Test
     @DisplayName("Trabajos pendientes: total y cuántos están listos")
     void trabajosPendientes() {
@@ -218,6 +249,18 @@ class AsistenteIAServiceTest {
         assertThat(ejecutar("registrar_venta", "{\"items\":[{\"producto\":\"yale\",\"cantidad\":1}]}"))
             .contains("Chapa Yale").contains("Candado Yale").contains("No registré nada");
         verifyNoInteractions(ventaService);
+    }
+
+    @Test
+    @DisplayName("Venta de KW1 habiendo KW10: registra KW1")
+    void ventaConCoincidenciaExacta() {
+        when(productoRepository.buscar("KW1")).thenReturn(
+            List.of(producto(10, "Llave KW10", 40, null), producto(1, "Llave KW1", 30, null)));
+        ventaResponde("4.00");
+
+        assertThat(ejecutar("registrar_venta", "{\"items\":[{\"producto\":\"KW1\",\"cantidad\":1}]}"))
+            .contains("1 × Llave KW1\n");
+        assertThat(ventaRegistrada().items()).containsExactly(new ItemVentaRequest(1L, 1, false));
     }
 
     @ParameterizedTest
