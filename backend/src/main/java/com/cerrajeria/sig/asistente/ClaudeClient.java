@@ -10,7 +10,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Traduce un mensaje en lenguaje natural (desde el chat de la app o desde
@@ -22,6 +25,10 @@ import java.util.List;
 public class ClaudeClient {
 
     private static final int MAX_TURNOS_HISTORIAL = 6;
+
+    /** Con dia de la semana, para que tambien resuelva "el viernes". */
+    private static final DateTimeFormatter FECHA_CON_DIA =
+        DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd", Locale.of("es", "PE"));
 
     private static final String SYSTEM_PROMPT = """
         Eres el asistente del sistema de una cerrajeria en Peru (SIG-Cerrajeria),
@@ -60,6 +67,16 @@ public class ClaudeClient {
     }
 
     public ComandoInterpretado interpretar(List<TurnoChat> historial, String mensajeNuevo) {
+        JsonNode respuesta = restClient.post()
+            .uri("/messages")
+            .body(construirPedido(historial, mensajeNuevo, LocalDate.now()))
+            .retrieve()
+            .body(JsonNode.class);
+
+        return parsearRespuesta(respuesta);
+    }
+
+    ObjectNode construirPedido(List<TurnoChat> historial, String mensajeNuevo, LocalDate hoy) {
         ObjectNode body = objectMapper.createObjectNode();
         body.put("model", model);
         // Claude Sonnet 5 piensa (thinking adaptativo) aunque no se pida, y esos
@@ -68,7 +85,8 @@ public class ClaudeClient {
         // tarea corta, asi que se pide esfuerzo bajo.
         body.put("max_tokens", 4096);
         body.putObject("output_config").put("effort", "low");
-        body.put("system", SYSTEM_PROMPT);
+        // Claude no sabe la fecha: sin este dato no puede calcular "mañana".
+        body.put("system", SYSTEM_PROMPT + "\nHoy es " + hoy.format(FECHA_CON_DIA) + " (hora de Peru).");
 
         ArrayNode messages = body.putArray("messages");
         historial.stream()
@@ -84,14 +102,7 @@ public class ClaudeClient {
         userMessage.put("content", mensajeNuevo);
 
         body.set("tools", Herramientas.definiciones(objectMapper));
-
-        JsonNode respuesta = restClient.post()
-            .uri("/messages")
-            .body(body)
-            .retrieve()
-            .body(JsonNode.class);
-
-        return parsearRespuesta(respuesta);
+        return body;
     }
 
     private ComandoInterpretado parsearRespuesta(JsonNode respuesta) {
