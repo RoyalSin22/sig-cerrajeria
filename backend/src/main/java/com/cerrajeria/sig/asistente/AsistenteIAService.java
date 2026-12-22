@@ -29,6 +29,8 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -41,6 +43,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class AsistenteIAService {
+
+    /** Tope de ProductoRepository.buscar: con tantos resultados puede haber mas sin mostrar. */
+    private static final int TOPE_BUSQUEDA = 20;
 
     private final ProductoRepository productoRepository;
     private final ClienteRepository clienteRepository;
@@ -93,7 +98,7 @@ public class AsistenteIAService {
 
     private String consultarStock(JsonNode params) {
         String termino = params.path("producto").asString();
-        List<Producto> encontrados = productoRepository.buscar(termino);
+        List<Producto> encontrados = buscarProductos(termino);
 
         if (encontrados.isEmpty()) {
             return "No encontré ningún producto que coincida con \"" + termino + "\".";
@@ -117,7 +122,7 @@ public class AsistenteIAService {
             String nombreProducto = item.path("producto").asString();
             int cantidad = item.path("cantidad").asInt();
 
-            List<Producto> encontrados = productoRepository.buscar(nombreProducto);
+            List<Producto> encontrados = buscarProductos(nombreProducto);
             if (encontrados.isEmpty()) {
                 return "No encontré el producto \"" + nombreProducto + "\". No registré nada — corrígelo e intenta de nuevo.";
             }
@@ -187,6 +192,37 @@ public class AsistenteIAService {
                 .map(ConstraintViolation::getMessage).distinct().sorted().collect(Collectors.joining(". ")) + ".");
         }
         return request;
+    }
+
+    /**
+     * La busqueda es por texto contenido: "KW1" tambien trae "KW10", y como
+     * habia varios nunca se podia elegir KW1. Si uno solo coincide exacto por
+     * codigo, por nombre o por palabra completa, es ese; si no, se devuelven
+     * todos y el asistente pregunta cual.
+     */
+    private List<Producto> buscarProductos(String texto) {
+        String termino = texto.trim();
+        List<Producto> encontrados = productoRepository.buscar(termino);
+
+        List<Predicate<Producto>> criterios = new ArrayList<>();
+        criterios.add(p -> p.getCodigo().equalsIgnoreCase(termino));
+        criterios.add(p -> p.getNombre().equalsIgnoreCase(termino));
+        if (encontrados.size() < TOPE_BUSQUEDA) {
+            criterios.add(p -> tienePalabra(p.getNombre(), termino) || tienePalabra(p.getCodigo(), termino));
+        }
+        for (Predicate<Producto> criterio : criterios) {
+            List<Producto> exactos = encontrados.stream().filter(criterio).toList();
+            if (exactos.size() == 1) {
+                return exactos;
+            }
+        }
+        return encontrados;
+    }
+
+    /** "KW1" esta como palabra en "Llave KW1" y "Llave KW1-A", pero no en "Llave KW10". */
+    private static boolean tienePalabra(String texto, String palabra) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(palabra) + "(?![\\p{L}\\p{N}])",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(texto).find();
     }
 
     private String listarProductos(List<Producto> productos) {
