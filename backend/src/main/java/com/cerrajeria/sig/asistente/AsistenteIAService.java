@@ -17,6 +17,8 @@ import com.cerrajeria.sig.ventas.VentaService;
 import com.cerrajeria.sig.ventas.dto.ItemVentaRequest;
 import com.cerrajeria.sig.ventas.dto.VentaCreateRequest;
 import tools.jackson.databind.JsonNode;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -27,6 +29,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * El "cerebro" del asistente de IA (Fase 12): interpreta un mensaje en
@@ -45,6 +48,7 @@ public class AsistenteIAService {
     private final VentaService ventaService;
     private final ServicioDomicilioService servicioDomicilioService;
     private final ClaudeClient claudeClient;
+    private final Validator validator;
 
     /**
      * Punto de entrada unico para cualquier canal: autentica temporalmente
@@ -130,7 +134,7 @@ public class AsistenteIAService {
         }
 
         String metodoPagoTexto = params.path("metodo_pago").asString("EFECTIVO");
-        var venta = ventaService.crear(new VentaCreateRequest(null, metodoPagoTexto, items, null));
+        var venta = ventaService.crear(validado(new VentaCreateRequest(null, metodoPagoTexto, items, null)));
 
         return "Venta registrada ✅\n" + String.join("\n", resumen) +
             "\nTotal: S/ " + venta.montoTotal();
@@ -160,7 +164,7 @@ public class AsistenteIAService {
             "Agendado por el asistente de IA"
         );
 
-        var servicio = servicioDomicilioService.crear(request);
+        var servicio = servicioDomicilioService.crear(validado(request));
         return "Servicio agendado ✅\n%s — %s\n%s a las %s"
             .formatted(cliente.getNombre(), servicio.tipoServicio(), servicio.fecha(), servicio.hora());
     }
@@ -169,6 +173,20 @@ public class AsistenteIAService {
         long pendientes = ordenTrabajoRepository.countByEstadoNotIn(EstadoOrden.FINALES);
         long listos = ordenTrabajoRepository.countByEstado(EstadoOrden.LISTO);
         return "Trabajos pendientes: %d\nDe esos, %d ya están listos para entregar.".formatted(pendientes, listos);
+    }
+
+    /**
+     * Las reglas de los DTO (cantidad mayor a cero, direccion obligatoria) las
+     * aplica @Valid en los controladores, y el asistente no pasa por ellos: sin
+     * esto, una cantidad negativa sumaba stock y restaba de la caja.
+     */
+    private <T> T validado(T request) {
+        var errores = validator.validate(request);
+        if (!errores.isEmpty()) {
+            throw new IllegalArgumentException("No registré nada: " + errores.stream()
+                .map(ConstraintViolation::getMessage).distinct().sorted().collect(Collectors.joining(". ")) + ".");
+        }
+        return request;
     }
 
     private String listarProductos(List<Producto> productos) {
