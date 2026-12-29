@@ -2,15 +2,26 @@ package com.cerrajeria.sig.ventas;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface VentaRepository extends JpaRepository<Venta, Long> {
+
+    /**
+     * Lee la venta bloqueando su fila (SELECT ... FOR UPDATE) hasta el fin de la
+     * transaccion: anularla dos veces a la vez no devuelve dos veces el stock ni el dinero.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT x FROM Venta x WHERE x.id = :id")
+    Optional<Venta> findByIdParaActualizar(@Param("id") Long id);
 
     List<Venta> findByClienteIdOrderByFechaHoraDesc(Long clienteId);
 

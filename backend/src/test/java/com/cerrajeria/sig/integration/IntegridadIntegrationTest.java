@@ -17,9 +17,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -284,5 +287,90 @@ class IntegridadIntegrationTest {
         llamar(token, put("/api/v1/productos/" + candado + "/venta-rapida?activo=false"), null, status().isOk());
         assertThat(llamar(token, get("/api/v1/productos/venta-rapida"), null, status().isOk())
             .get(0).get("id").asLong()).isEqualTo(llavero);
+    }
+
+    @Test
+    @DisplayName("Entregar la misma orden a la vez cobra el saldo una sola vez")
+    void entregaSimultanea_cobraUnaVez() throws Exception {
+        String token = usuarioConCaja("cajero_entrega", "0");
+        long ordenId = crearOrden(token, 100);
+
+        aLaVezSoloUnaPasa(token, "/api/v1/ordenes/" + ordenId + "/entregar", "{\"monto\":100,\"metodoPago\":\"EFECTIVO\"}");
+
+        assertThat(ingresosDeCaja(token)).isEqualByComparingTo("100");
+    }
+
+    @Test
+    @DisplayName("Adelantos a la vez no pasan del precio de la orden")
+    void adelantoSimultaneo_noPasaDelSaldo() throws Exception {
+        String token = usuarioConCaja("cajero_adelanto", "0");
+        long ordenId = crearOrden(token, 100);
+
+        aLaVezSoloUnaPasa(token, "/api/v1/ordenes/" + ordenId + "/pagos", "{\"monto\":60,\"metodoPago\":\"EFECTIVO\"}");
+
+        assertThat(ingresosDeCaja(token)).isEqualByComparingTo("60");
+    }
+
+    @Test
+    @DisplayName("Marcar realizado el mismo domicilio a la vez lo cobra una sola vez")
+    void domicilioSimultaneo_cobraUnaVez() throws Exception {
+        String token = usuarioConCaja("cajero_domicilio", "0");
+        long servicioId = llamar(token, post("/api/v1/servicios-domicilio"), """
+            {"clienteId":%d,"direccion":"Av. Grau 100","telefono":"987654321","fecha":"2026-12-23","hora":"09:00",
+             "tipoServicio":"Apertura"}
+            """.formatted(crearCliente(token)), status().isCreated()).get("id").asLong();
+
+        aLaVezSoloUnaPasa(token, "/api/v1/servicios-domicilio/" + servicioId + "/realizar",
+            "{\"monto\":80,\"metodoPago\":\"EFECTIVO\"}");
+
+        assertThat(ingresosDeCaja(token)).isEqualByComparingTo("80");
+    }
+
+    @Test
+    @DisplayName("Anular la misma venta a la vez devuelve el stock y el dinero una sola vez")
+    void anulacionSimultanea_devuelveUnaVez() throws Exception {
+        String token = usuarioConCaja("cajero_anula_doble", "0");
+        long productoId = crearProducto(token, "ANU-2", 10, "20");
+        long ventaId = llamar(token, post("/api/v1/ventas"),
+            "{\"metodoPago\":\"EFECTIVO\",\"items\":[{\"productoId\":%d,\"cantidad\":2}]}".formatted(productoId),
+            status().isCreated()).get("id").asLong();
+
+        aLaVezSoloUnaPasa(token, "/api/v1/ventas/" + ventaId + "/anular", "{}");
+
+        assertThat(llamar(token, get("/api/v1/productos/" + productoId), null, status().isOk())
+            .get("cantidadStock").asInt()).isEqualTo(10);
+        assertThat(llamar(token, get("/api/v1/caja/abierta"), null, status().isOk())
+            .get("montoEgresos").decimalValue()).isEqualByComparingTo("40");
+    }
+
+    private long crearCliente(String token) throws Exception {
+        return llamar(token, post("/api/v1/clientes"),
+            "{\"nombre\":\"Rosa Quispe\",\"telefono\":\"987654321\"}", status().isCreated()).get("id").asLong();
+    }
+
+    private long crearOrden(String token, int precio) throws Exception {
+        return llamar(token, post("/api/v1/ordenes"), """
+            {"clienteId":%d,"productoRecibido":"Chapa Yale","problema":"No gira","precioTotal":%d}
+            """.formatted(crearCliente(token), precio), status().isCreated()).get("id").asLong();
+    }
+
+    private BigDecimal ingresosDeCaja(String token) throws Exception {
+        return llamar(token, get("/api/v1/caja/abierta"), null, status().isOk()).get("montoIngresos").decimalValue();
+    }
+
+    /** Manda el mismo pedido 4 veces a la vez: uno entra y los otros se rechazan con un 400, no un 500. */
+    private void aLaVezSoloUnaPasa(String token, String url, String cuerpo) throws Exception {
+        int veces = 4;
+        CyclicBarrier salida = new CyclicBarrier(veces);
+        Callable<Integer> pedido = () -> {
+            salida.await();
+            return mockMvc.perform(post(url).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(cuerpo)).andReturn().getResponse().getStatus();
+        };
+        List<Integer> respuestas = new ArrayList<>();
+        try (ExecutorService hilos = Executors.newFixedThreadPool(veces)) {
+            for (Future<Integer> f : hilos.invokeAll(Collections.nCopies(veces, pedido))) respuestas.add(f.get());
+        }
+        assertThat(respuestas).containsExactlyInAnyOrder(200, 400, 400, 400);
     }
 }

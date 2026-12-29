@@ -117,7 +117,7 @@ public class OrdenTrabajoService {
      */
     @Transactional
     public OrdenTrabajoResponse cambiarEstado(Long id, CambiarEstadoOrdenRequest request) {
-        OrdenTrabajo orden = buscarPorId(id);
+        OrdenTrabajo orden = buscarParaActualizar(id);
         EstadoOrden nuevoEstado = parseEstado(request.nuevoEstado());
         if (nuevoEstado == EstadoOrden.CANCELADO) {
             throw new IllegalArgumentException("Para cancelar la orden indica el motivo y si se devuelve el adelanto");
@@ -144,7 +144,7 @@ public class OrdenTrabajoService {
     /** Registra un adelanto o abono parcial, sin cambiar el estado de la orden. */
     @Transactional
     public OrdenTrabajoResponse registrarAdelanto(Long id, RegistrarPagoOrdenRequest request) {
-        OrdenTrabajo orden = buscarPorId(id);
+        OrdenTrabajo orden = buscarParaActualizar(id);
         exigirNoFinal(orden);
         if (request.monto().compareTo(orden.getSaldoPendiente()) > 0) {
             throw new IllegalArgumentException("El monto excede el saldo pendiente (" + orden.getSaldoPendiente() + ")");
@@ -159,7 +159,7 @@ public class OrdenTrabajoService {
      */
     @Transactional
     public OrdenTrabajoResponse entregarConLiquidacion(Long id, RegistrarPagoOrdenRequest pagoOpcional) {
-        OrdenTrabajo orden = buscarPorId(id);
+        OrdenTrabajo orden = buscarParaActualizar(id);
         exigirNoFinal(orden);
         BigDecimal saldo = orden.getSaldoPendiente();
 
@@ -167,6 +167,10 @@ public class OrdenTrabajoService {
             if (pagoOpcional == null || pagoOpcional.monto().compareTo(saldo) < 0) {
                 throw new SaldoPendienteException(
                     "Debe liquidar el saldo pendiente completo (" + saldo + ") para entregar la orden");
+            }
+            if (pagoOpcional.monto().compareTo(saldo) > 0) {
+                throw new IllegalArgumentException(
+                    "El monto (" + pagoOpcional.monto() + ") es mayor al saldo: cobra exactamente " + saldo);
             }
             registrarPago(orden, pagoOpcional.monto(), TipoPagoOrden.LIQUIDACION, parseMetodoPago(pagoOpcional.metodoPago()));
         }
@@ -191,7 +195,7 @@ public class OrdenTrabajoService {
      */
     @Transactional
     public OrdenTrabajoResponse cancelar(Long id, CancelarOrdenRequest request) {
-        OrdenTrabajo orden = buscarPorId(id);
+        OrdenTrabajo orden = buscarParaActualizar(id);
         exigirNoFinal(orden);
 
         BigDecimal pagado = orden.getMontoPagado();
@@ -263,7 +267,7 @@ public class OrdenTrabajoService {
     /** Material del inventario usado en la orden: sale del stock por el Kardex (regla de negocio 2). */
     @Transactional
     public List<MaterialOrdenResponse> usarMaterial(Long id, MaterialOrdenRequest request) {
-        OrdenTrabajo orden = buscarPorId(id);
+        OrdenTrabajo orden = buscarParaActualizar(id);
         exigirNoFinal(orden);
         productoService.descontarStock(request.productoId(), request.cantidad(), ReferenciaTipo.ORDEN_TRABAJO, orden.getId());
         return materiales(id);
@@ -356,6 +360,12 @@ public class OrdenTrabajoService {
                 "Los pagos de orden no admiten pago mixto: registra un pago por cada método");
         }
         return metodo;
+    }
+
+    /** Para operaciones que cambian el registro: lo bloquea hasta el fin de la transaccion. */
+    private OrdenTrabajo buscarParaActualizar(Long id) {
+        return ordenTrabajoRepository.findByIdParaActualizar(id)
+            .orElseThrow(() -> new RecursoNoEncontradoException("Orden de trabajo no encontrada: " + id));
     }
 
     private OrdenTrabajo buscarPorId(Long id) {

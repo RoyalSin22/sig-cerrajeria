@@ -1,15 +1,27 @@
 package com.cerrajeria.sig.domicilio;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface ServicioDomicilioRepository extends JpaRepository<ServicioDomicilio, Long> {
+
+    /**
+     * Lee el servicio bloqueando su fila (SELECT ... FOR UPDATE) hasta el fin de la
+     * transaccion: marcarlo realizado dos veces a la vez no lo cobra dos veces.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT x FROM ServicioDomicilio x WHERE x.id = :id")
+    Optional<ServicioDomicilio> findByIdParaActualizar(@Param("id") Long id);
+
     List<ServicioDomicilio> findByFechaBetweenOrderByFechaAscHoraAsc(LocalDate desde, LocalDate hasta);
     List<ServicioDomicilio> findByClienteIdOrderByFechaDesc(Long clienteId);
 
