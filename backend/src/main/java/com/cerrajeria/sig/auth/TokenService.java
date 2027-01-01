@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
@@ -57,6 +58,11 @@ public class TokenService {
             .claim(CLAIM_TYPE, TYPE_REFRESH)
             .build();
         return encode(claims);
+    }
+
+    /** Un refresh token solo vale en /auth/refresh: como Bearer seria un acceso de dias. */
+    public static boolean esRefresh(Jwt jwt) {
+        return TYPE_REFRESH.equals(jwt.getClaimAsString(CLAIM_TYPE));
     }
 
     public long getRefreshTokenDays() {

@@ -4,7 +4,7 @@ Esta es la guía para usar el sistema en el día a día del mostrador. No necesi
 
 ## Entrar al sistema
 
-Abre la dirección que te dieron (en la PC del local, o desde el celular si está en la red). Escribe tu usuario y contraseña, y toca **Ingresar**. Si no estás seguro de lo que escribiste en la contraseña, toca **Ver** para mostrarla.
+Abre la dirección que te dieron (en la PC del local, o desde el celular si está en la red). Escribe tu usuario y contraseña, y toca **Ingresar**. Si no estás seguro de lo que escribiste en la contraseña, toca **Ver** para mostrarla. Si te equivocas 5 veces seguidas, el sistema te pide esperar un minuto antes de volver a probar.
 
 **Cómo moverse:**
 - **En la PC**, el menú está siempre a la izquierda: Inicio, Vender, Taller, Inventario, Domicilio, Caja, Clientes, Compras, Reportes y Ajustes.

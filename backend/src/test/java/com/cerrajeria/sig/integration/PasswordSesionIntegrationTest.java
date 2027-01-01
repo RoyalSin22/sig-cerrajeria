@@ -106,10 +106,7 @@ class PasswordSesionIntegrationTest {
     @Test
     @DisplayName("Un empleado cambia su propia contraseña; si se lo desactiva pierde la sesión y no puede entrar")
     void empleado_cambiaSuPassword_yDesactivadoPierdeLaSesion() throws Exception {
-        // Este test corre con su propio admin: el otro test puede haberle cambiado la contraseña
-        String adminPassword = intentarLogin("admin", "admin123").getResponse().getStatus() == 200
-            ? "admin123" : "NuevaClave2026";
-        Sesion admin = login("admin", adminPassword);
+        Sesion admin = loginAdmin();
 
         MvcResult creado = mockMvc.perform(post("/api/v1/usuarios")
                 .header("Authorization", admin.bearer())
@@ -144,5 +141,66 @@ class PasswordSesionIntegrationTest {
         assertThat(refrescar(empleadoNueva.refresh())).as("refresh de un usuario desactivado").isEqualTo(401);
         assertThat(intentarLogin("empleado_pwd", "clave456").getResponse().getStatus())
             .as("login de un usuario desactivado (antes daba 500)").isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("El refresh token (7 días) solo sirve para renovar la sesión, no para usar la API")
+    void refreshToken_noSirveComoAcceso() throws Exception {
+        crearEmpleado("empleado_token");
+        Sesion sesion = login("empleado_token", "clave123");
+
+        mockMvc.perform(get("/api/v1/clientes").header("Authorization", "Bearer " + sesion.refresh().getValue()))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/clientes").header("Authorization", sesion.bearer()))
+            .andExpect(status().isOk());
+        assertThat(refrescar(sesion.refresh())).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("Tras 5 intentos fallidos hay que esperar, aunque la contraseña sea correcta; los demás usuarios siguen entrando")
+    void intentosFallidos_obliganAEsperar() throws Exception {
+        crearEmpleado("empleado_intentos");
+        crearEmpleado("empleado_otro");
+        for (int i = 0; i < 5; i++) {
+            assertThat(intentarLogin("empleado_intentos", "mala" + i).getResponse().getStatus()).isEqualTo(401);
+        }
+
+        MvcResult bloqueado = intentarLogin("empleado_intentos", "clave123");
+        assertThat(bloqueado.getResponse().getStatus()).isEqualTo(429);
+        assertThat(objectMapper.readTree(bloqueado.getResponse().getContentAsByteArray()).get("detail").asString())
+            .contains("Espera");
+        login("empleado_otro", "clave123");
+    }
+
+    @Test
+    @DisplayName("Un empleado ve los movimientos de su caja, no los de otra; el administrador ve todos")
+    void movimientosDeCajaAjena_prohibidos() throws Exception {
+        crearEmpleado("empleado_caja_a");
+        crearEmpleado("empleado_caja_b");
+        Sesion duena = login("empleado_caja_a", "clave123");
+        MvcResult caja = mockMvc.perform(post("/api/v1/caja/abrir").header("Authorization", duena.bearer())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"montoApertura\":0}"))
+            .andExpect(status().isCreated()).andReturn();
+        String url = "/api/v1/caja/" + objectMapper.readTree(caja.getResponse().getContentAsString()).get("id").asLong()
+            + "/movimientos";
+
+        mockMvc.perform(get(url).header("Authorization", login("empleado_caja_b", "clave123").bearer()))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get(url).header("Authorization", duena.bearer())).andExpect(status().isOk());
+        mockMvc.perform(get(url).header("Authorization", loginAdmin().bearer())).andExpect(status().isOk());
+    }
+
+    /** Otro test puede haber cambiado la contraseña del administrador. */
+    private Sesion loginAdmin() throws Exception {
+        return login("admin", intentarLogin("admin", "admin123").getResponse().getStatus() == 200
+            ? "admin123" : "NuevaClave2026");
+    }
+
+    private void crearEmpleado(String username) throws Exception {
+        mockMvc.perform(post("/api/v1/usuarios").header("Authorization", loginAdmin().bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"%s\",\"password\":\"clave123\",\"nombre\":\"Empleado\",\"role\":\"ROLE_EMPLOYEE\"}"
+                    .formatted(username)))
+            .andExpect(status().isCreated());
     }
 }

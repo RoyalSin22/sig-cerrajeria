@@ -1,5 +1,6 @@
 package com.cerrajeria.sig.config;
 
+import com.cerrajeria.sig.auth.TokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,6 +14,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -57,7 +61,7 @@ public class SecurityConfig {
     private String origenesCelular;
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, JwtDecoder jwtDecoder) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
@@ -77,10 +81,22 @@ public class SecurityConfig {
                 .anyRequest().authenticated()
             )
             .oauth2ResourceServer(oauth2 -> oauth2
-                .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
+                .jwt(jwt -> jwt.decoder(soloTokensDeAcceso(jwtDecoder))
+                    .jwtAuthenticationConverter(jwtAuthenticationConverter()))
             );
 
         return http.build();
+    }
+
+    /** El refresh token va firmado con la misma clave: sin esto serviria como acceso durante dias. */
+    private static JwtDecoder soloTokensDeAcceso(JwtDecoder decoder) {
+        return token -> {
+            Jwt jwt = decoder.decode(token);
+            if (TokenService.esRefresh(jwt)) {
+                throw new BadJwtException("Un refresh token no da acceso a la API");
+            }
+            return jwt;
+        };
     }
 
     private CorsConfigurationSource corsConfigurationSource() {
