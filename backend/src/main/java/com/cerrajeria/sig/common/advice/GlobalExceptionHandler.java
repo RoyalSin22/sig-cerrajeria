@@ -1,6 +1,7 @@
 package com.cerrajeria.sig.common.advice;
 
 import com.cerrajeria.sig.common.exception.CajaNoAbiertaException;
+import com.cerrajeria.sig.common.exception.DemasiadosIntentosException;
 import com.cerrajeria.sig.common.exception.RecursoNoEncontradoException;
 import com.cerrajeria.sig.common.exception.SaldoPendienteException;
 import com.cerrajeria.sig.common.exception.StockInsuficienteException;
@@ -56,6 +57,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleCredencialesInvalidas(BadCredentialsException ex) {
         // Mensaje generico a proposito: no revelar si el usuario existe o no.
         return buildProblem(HttpStatus.UNAUTHORIZED, "Usuario o contraseña incorrectos");
+    }
+
+    @ExceptionHandler(DemasiadosIntentosException.class)
+    public ProblemDetail handleDemasiadosIntentos(DemasiadosIntentosException ex) {
+        return buildProblem(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
     }
 
     // Login de un usuario desactivado: sin esto caia en el handler generico (500)

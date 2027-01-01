@@ -59,7 +59,7 @@ Paquete por feature, no por capa técnica (`inventario/`, `ventas/`, `ordenes/`,
 
 `asistente` es el intérprete de lenguaje natural (Claude con tool use, `AsistenteIAService`); `whatsapp` y el endpoint `/api/v1/asistente/mensaje` son canales delgados encima. Necesitan las claves de Anthropic y de Meta (variables opcionales: sin ellas el resto del sistema funciona igual).
 
-Seguridad: JWT stateless. El access token (15 min) vive en memoria en el frontend; el refresh token (7 días) va en una cookie `httpOnly` + `Secure` + `SameSite=Strict`. `SecurityConfig` traduce el claim `role` del token a una `GrantedAuthority` de Spring, así que `@PreAuthorize("hasRole('ADMIN')")` funciona directo en los controladores.
+Seguridad: JWT stateless. El access token (15 min) vive en memoria en el frontend; el refresh token (7 días) va en una cookie `httpOnly` + `Secure` + `SameSite=Strict`. `SecurityConfig` traduce el claim `role` del token a una `GrantedAuthority` de Spring, así que `@PreAuthorize("hasRole('ADMIN')")` funciona directo en los controladores. El refresh token solo vale en `/auth/refresh` (como Bearer da 401). Tras 5 intentos de ingreso fallidos seguidos de un usuario, `LimiteIntentosLogin` responde 429 durante 1 minuto; el contador vive en memoria y nunca bloquea la cuenta de forma permanente.
 
 Base de datos: Flyway controla el esquema (`ddl-auto: validate` — Hibernate nunca crea ni modifica tablas solo). Nueve migraciones:
 - `V1` — esquema completo

@@ -39,13 +39,16 @@ public class AuthController {
     private final UsuarioRepository usuarioRepository;
     private final TokenService tokenService;
     private final JwtDecoder jwtDecoder;
+    private final LimiteIntentosLogin limiteIntentos;
 
     @PostMapping("/login")
     @Operation(summary = "Inicia sesión y devuelve un access token; el refresh token se envía en cookie httpOnly")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        limiteIntentos.registrarIntento(request.username());
         authenticationManager.authenticate(
             new UsernamePasswordAuthenticationToken(request.username(), request.password())
         );
+        limiteIntentos.ingresoCorrecto(request.username());
 
         Usuario usuario = usuarioRepository.findByUsername(request.username())
             .orElseThrow(() -> new RecursoNoEncontradoException("Usuario no encontrado"));
@@ -69,7 +72,7 @@ public class AuthController {
             throw new BadCredentialsException("Sesión expirada, inicia sesión nuevamente");
         }
 
-        if (!"refresh".equals(jwt.getClaimAsString("type"))) {
+        if (!TokenService.esRefresh(jwt)) {
             throw new BadCredentialsException("Token inválido");
         }
 

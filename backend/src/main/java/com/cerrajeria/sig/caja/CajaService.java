@@ -12,9 +12,11 @@ import com.cerrajeria.sig.common.audit.AuditLogService;
 import com.cerrajeria.sig.common.audit.DetalleAuditoria;
 import com.cerrajeria.sig.common.exception.CajaNoAbiertaException;
 import com.cerrajeria.sig.common.exception.RecursoNoEncontradoException;
+import com.cerrajeria.sig.usuarios.Role;
 import com.cerrajeria.sig.usuarios.Usuario;
 import com.cerrajeria.sig.usuarios.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -193,9 +195,20 @@ public class CajaService {
             .map(cajaMapper::toResponse);
     }
 
+    /** Cada uno ve los movimientos de sus cajas; el administrador, los de todas. */
     @Transactional(readOnly = true)
     public List<MovimientoCajaResponse> historialMovimientos(Long cajaId) {
+        CajaDiaria caja = cajaDiariaRepository.findById(cajaId)
+            .orElseThrow(() -> new RecursoNoEncontradoException("Caja no encontrada: " + cajaId));
+        if (!caja.getUsuario().getUsername().equals(usernameActual()) && !esAdmin()) {
+            throw new AccessDeniedException("La caja " + cajaId + " es de otro usuario");
+        }
         return cajaMapper.toResponseList(movimientoCajaRepository.findByCajaDiariaIdOrderByFechaHoraDesc(cajaId));
+    }
+
+    private static boolean esAdmin() {
+        return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+            .anyMatch(a -> Role.ROLE_ADMIN.name().equals(a.getAuthority()));
     }
 
     private String usernameActual() {
